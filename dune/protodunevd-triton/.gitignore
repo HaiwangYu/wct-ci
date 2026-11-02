@@ -1,0 +1,11 @@
+# Track only code and documents here.  Job output, dumps, plots and
+# model symlinks stay local.
+runs/
+plots/
+models/
+__pycache__/
+*.pt
+
+# Scripts are excluded by the top-level *.sh pattern; keep ours.
+!setup.sh
+!run.sh

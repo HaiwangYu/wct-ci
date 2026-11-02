@@ -1,0 +1,253 @@
+diff --git a/dunereco/DUNEWireCell/dune-vd/dnnroi.jsonnet b/dunereco/DUNEWireCell/dune-vd/dnnroi.jsonnet
+index 40053d4c..e3876404 100644
+--- a/dunereco/DUNEWireCell/dune-vd/dnnroi.jsonnet
++++ b/dunereco/DUNEWireCell/dune-vd/dnnroi.jsonnet
+@@ -11,7 +11,9 @@ local wc = import "wirecell.jsonnet";
+ local pg = import "pgraph.jsonnet";
+ 
+ 
+-function (anode, ts, prefix="dnnroi", output_scale=1.0, nchunks=1, sparcify=false) 
++// debugfile: if non-empty, each DNNROIFinding dumps its model input/output
++// tensors to <debugfile>_<plane>_call<N>.pt (DNNROIFinding "debugfile").
++function (anode, ts, prefix="dnnroi", output_scale=1.0, nchunks=1, sparcify=false, debugfile="") 
+     local apaid = anode.data.ident;
+     local prename = prefix + std.toString(apaid);
+     local intags = ['loose_lf%d'%apaid, 'mp2_roi%d'%apaid,
+@@ -31,6 +33,7 @@ function (anode, ts, prefix="dnnroi", output_scale=1.0, nchunks=1, sparcify=fals
+             forward: wc.tn(ts),
+             nchunks: nchunks,
+             sparcify: sparcify,
++            debugfile: if debugfile == "" then "" else debugfile + "_u",
+         }
+     }, nin=1, nout=1, uses=[ts, anode]);
+     local dnnroi_v = pg.pnode({
+@@ -47,6 +50,7 @@ function (anode, ts, prefix="dnnroi", output_scale=1.0, nchunks=1, sparcify=fals
+             forward: wc.tn(ts),
+             nchunks: nchunks,
+             sparcify: sparcify,
++            debugfile: if debugfile == "" then "" else debugfile + "_v",
+         }
+     }, nin=1, nout=1, uses=[ts, anode]);
+     local dnnroi_w = pg.pnode({
+@@ -86,7 +90,9 @@ function (anode, ts, prefix="dnnroi", output_scale=1.0, nchunks=1, sparcify=fals
+ 
+     local retagger = pg.pnode({
+       type: 'Retagger',
+-      name: 'dnnroi%d' % apaid,
++      // prename (= prefix + anode id; 'dnnroi%d' for the default prefix) keeps
++      // the name unique when several DNN-ROI subgraphs serve one anode.
++      name: prename,
+       data: {
+         // Note: retagger keeps tag_rules an array to be like frame fanin/fanout.
+         tag_rules: [{
+diff --git a/dunereco/DUNEWireCell/protodunevd/dnnroi_pp.jsonnet b/dunereco/DUNEWireCell/protodunevd/dnnroi_pp.jsonnet
+index 0c9fda44..60898e1e 100644
+--- a/dunereco/DUNEWireCell/protodunevd/dnnroi_pp.jsonnet
++++ b/dunereco/DUNEWireCell/protodunevd/dnnroi_pp.jsonnet
+@@ -140,7 +140,9 @@ function(anode, ts, prefix='dnnroi',
+ 
+   local retagger = pg.pnode({
+     type: 'Retagger',
+-    name: 'dnnroi%d' % apaid,
++    // prename (= prefix + anode id; 'dnnroi%d' for the default prefix) keeps
++    // the name unique when several DNN-ROI subgraphs serve one anode.
++    name: prename,
+     data: {
+       tag_rules: [{
+         frame: { '.*': 'dnnsp%d' % apaid },
+diff --git a/dunereco/DUNEWireCell/protodunevd/wct-sim-check-dnnsp.jsonnet b/dunereco/DUNEWireCell/protodunevd/wct-sim-check-dnnsp.jsonnet
+index 58246af1..57fc50e8 100644
+--- a/dunereco/DUNEWireCell/protodunevd/wct-sim-check-dnnsp.jsonnet
++++ b/dunereco/DUNEWireCell/protodunevd/wct-sim-check-dnnsp.jsonnet
+@@ -1,3 +1,38 @@
++// Standalone PDVD sim + NF + SP + DNN-ROI check.
++//
++// DNN-ROI inference can run locally (TorchService, default) or on a remote
++// NVIDIA Triton server (TritonService).  All options are jsonnet top-level
++// arguments with defaults, so plain `wire-cell -c wct-sim-check-dnnsp.jsonnet`
++// keeps the original DNN-ROI setup (local 6-ch model).  The PDVD gain/ADC ext
++// vars must be given as in larsoft, e.g. -C elecGain=14 -C Nbit=14.  Examples:
++//
++//   # local TorchScript (default 6-ch model)
++//   wire-cell -c wct-sim-check-dnnsp.jsonnet
++//
++//   # validation: same frames through both services, dump model in/out
++//   mkdir dump; wire-cell -A inference_service=Both -A dnnroi_flavor=3ch \
++//             -A nticks=6000 -A dnn_dump_dir=dump -c wct-sim-check-dnnsp.jsonnet
++//
++//   # Triton on Fermilab EAF with the deployed 3-ch PDVD model
++//   wire-cell -A inference_service=TritonService -A dnnroi_flavor=3ch \
++//             -A triton_model=dnn_roi_PDVD -A nticks=6000 \
++//             -c wct-sim-check-dnnsp.jsonnet
++//
++// Triton models are served with FIXED input shapes.  The DNN-ROI tensor is
++// (1, nchan, nwires_per_plane, nticks/tick_per_slice), e.g. 3 x 476 x 600 for
++// the 3-ch PDVD model at 6000 ticks (rebin 10).  The PDVD sim default is 6400
++// ticks, so set nticks=6000 to match a 600-slice model.
++function(inference_service='TorchService', // 'TorchService', 'TritonService', or 'Both'
++                                  // 'Both' = validation: every SP frame is run through
++                                  // TorchService AND TritonService in the same job
++         dnnroi_flavor='6ch',     // '6ch': dnnroi_pp.jsonnet (6-ch distilled models)
++                                  // '3ch': dune-vd/dnnroi.jsonnet (legacy 3-ch UNet, rebin 10)
++         dnn_model='',            // TorchService model file; '' = flavor default
++         triton_url='triton.fnal.gov:443',
++         use_ssl='true',          // 'true'/'false' (string from -A) or boolean
++         triton_model='',         // model name on the Triton server; '' = flavor default
++         nticks='',               // readout ticks; '' = simparams default (6400)
++         dnn_dump_dir='')         // if set, DNNROIFinding dumps model in/out .pt files here
+ 
+ local g = import 'pgraph.jsonnet';
+ local f = import 'pgrapher/common/funcs.jsonnet';
+@@ -5,9 +40,31 @@ local wc = import 'wirecell.jsonnet';
+ 
+ local io = import 'pgrapher/common/fileio.jsonnet';
+ local tools_maker = import 'pgrapher/common/tools.jsonnet';
+-local params = import 'pgrapher/experiment/protodunevd/simparams.jsonnet';
++local base_params = import 'pgrapher/experiment/protodunevd/simparams.jsonnet';
++local to_bool(x) = if std.type(x) == 'boolean' then x else x == 'true';
++local to_int(x) = if std.type(x) == 'number' then x else std.parseInt(x);
++
++assert dnnroi_flavor == '6ch' || dnnroi_flavor == '3ch' :
++  "dnnroi_flavor must be '6ch' or '3ch', got '%s'" % dnnroi_flavor;
++
++local flavor_defaults = {
++  '6ch': { model: 'dnnroi/pdvd/pipe_distill_nestedunet_6ch.ts', triton_model: '' },
++  // The EAF Triton model "dnn_roi_PDVD" was verified (2026-10-26) to be
++  // ts-model/unet-l23-cosmic500-e50.ts (max |diff| 2e-6 on random input).
++  '3ch': { model: 'ts-model/unet-l23-cosmic500-e50.ts', triton_model: 'dnn_roi_PDVD' },
++}[dnnroi_flavor];
++
+ local fcl_params = {
+     use_dnnroi: true,
++    inference_service: inference_service,
++    dnn_model: if dnn_model == '' then flavor_defaults.model else dnn_model,
++    triton_url: triton_url,
++    use_ssl: to_bool(use_ssl),
++    triton_model: if triton_model == '' then flavor_defaults.triton_model else triton_model,
++};
++
++local params = if nticks == '' then base_params else base_params {
++  daq: super.daq { nticks: to_int(nticks) },
+ };
+ 
+ local tools = tools_maker(params);
+@@ -143,7 +200,9 @@ local chndb = [{
+ } for n in anode_iota];
+ 
+ local nf_maker = import 'pgrapher/experiment/protodunevd/nf.jsonnet';
+-local nf_pipes = [nf_maker(params, tools.anodes[n], chndb[n], n, name='nf%d' % n) for n in std.range(0, std.length(tools.anodes) - 1)];
++// The sim digitizers tag each anode's frame "orig<n>" (sim.jsonnet), while
++// nf.jsonnet defaults to intraces='orig' (the larsoft raw-input tag).
++local nf_pipes = [nf_maker(params, tools.anodes[n], chndb[n], n, name='nf%d' % n, intraces='orig%d' % n) for n in std.range(0, std.length(tools.anodes) - 1)];
+ 
+ local sp_override = if fcl_params.use_dnnroi then
+ {
+@@ -160,24 +219,48 @@ local sp_override = if fcl_params.use_dnnroi then
+ 
+ local sp_maker = import 'pgrapher/experiment/protodunevd/sp.jsonnet';
+ local sp = sp_maker(params, tools, sp_override);
+-local sp_pipes = [sp.make_sigproc(a) for a in tools.anodes];
++// L1SP off (as in wcls-nf-sp.jsonnet): the default l1sp_pd_mode='dump' needs
++// dense SP output (#gauss traces == #raw traces) and aborts on sparse frames.
++local sp_pipes = [sp.make_sigproc(a, l1sp_pd_mode='') for a in tools.anodes];
+ 
+-local ts = {
++local torch_service = {
+     type: "TorchService",
+     name: "dnnroi",
+     data: {
+-        model: "dnnroi/pdvd/pipe_distill_nestedunet_6ch.ts",
++        model: fcl_params.dnn_model,
+         device: "cpu", // "gpucpu",
+         concurrency: 1,
+     },
+ };
++local triton_service = (
++  assert fcl_params.triton_model != '' :
++    "TritonService needs triton_model: no %s PDVD DNN-ROI model is deployed by default" % dnnroi_flavor;
++  {
++    type: "TritonService",
++    name: "dnnroi",
++    data: {
++        url: fcl_params.triton_url,
++        model: fcl_params.triton_model,
++        use_ssl: fcl_params.use_ssl,
++        // Fail loudly.  The TritonService default (soft_fail: true) returns an
++        // all-zero tensor on any error, which silently yields empty DNN ROIs.
++        soft_fail: false,
++    },
++  }
++);
++assert std.member(['TorchService', 'TritonService', 'Both'], fcl_params.inference_service) :
++  "unsupported inference_service: " + fcl_params.inference_service;
++// Primary service: its DNN-ROI result continues to the Magnify output.
++local ts = if fcl_params.inference_service == "TritonService" then triton_service else torch_service;
+ 
+ 
+ local magoutput = 'protodunevd-sim-check-dnnsp.root';
+ local magnify = import 'pgrapher/experiment/protodunevd/magnify-sinks.jsonnet';
+ local magnifyio = magnify(tools, magoutput);
+ 
+-local dnnroi = import 'pgrapher/experiment/protodunevd/dnnroi_pp.jsonnet';
++local dnnroi_pp = import 'pgrapher/experiment/protodunevd/dnnroi_pp.jsonnet';
++local dnnroi_3ch = import 'pgrapher/experiment/dune-vd/dnnroi.jsonnet';
++local dnnroi = if dnnroi_flavor == '6ch' then dnnroi_pp else dnnroi_3ch;
+ 
+ // local dnn_retaggers = [ g.pnode({
+ //     type: 'Retagger',
+@@ -198,6 +281,36 @@ local dnnroi = import 'pgrapher/experiment/protodunevd/dnnroi_pp.jsonnet';
+ // for n in std.range(0, std.length(tools.anodes) - 1)
+ // ];
+ 
++local dump_prefix(service, n) =
++  if dnn_dump_dir == '' then '' else '%s/%s_anode%d' % [dnn_dump_dir, service, tools.anodes[n].data.ident];
++local dnnroi_call(n, service_obj, service_name, prefix) =
++  dnnroi(tools.anodes[n], service_obj, prefix=prefix, output_scale=1.2,
++         debugfile=dump_prefix(service_name, n));
++
++// One anode's DNN-ROI stage.  In 'Both' mode the SP frame is fanned out to a
++// TorchService and a TritonService DNN-ROI; the Torch result continues
++// downstream and the Triton branch ends in a DumpFrames sink.
++local dnnroi_stage(n) =
++  if fcl_params.inference_service != 'Both' then
++    dnnroi_call(n, ts, if ts.type == 'TritonService' then 'triton' else 'torch', 'dnnroi')
++  else
++    local fan = g.pnode({
++      type: 'FrameFanout',
++      name: 'dnnroi_compare_fan%d' % tools.anodes[n].data.ident,
++      data: { multiplicity: 2 },
++    }, nin=1, nout=2);
++    local torch_branch = dnnroi_call(n, torch_service, 'torch', 'dnnroi');
++    local triton_branch = dnnroi_call(n, triton_service, 'triton', 'dnnroitr');
++    local triton_sink = g.pnode({
++      type: 'DumpFrames',
++      name: 'dnnroi_compare_sink%d' % tools.anodes[n].data.ident,
++      data: {},
++    }, nin=1, nout=0);
++    g.intern(innodes=[fan], outnodes=[torch_branch], centernodes=[triton_branch, triton_sink],
++             edges=[g.edge(fan, torch_branch, 0, 0),
++                    g.edge(fan, triton_branch, 1, 0),
++                    g.edge(triton_branch, triton_sink, 0, 0)]);
++
+ local parallel_pipes = [
+   g.pipeline([
+                sn_pipes[n],
+@@ -208,7 +321,7 @@ local parallel_pipes = [
+                // magnifyio.decon_pipe[n],
+                magnifyio.debug_pipe[n],
+              ] + if fcl_params.use_dnnroi then [
+-               dnnroi(tools.anodes[n], ts, output_scale=1.2),
++               dnnroi_stage(n),
+                // dnn_retaggers[n],
+                magnifyio.dnndecon_pipe[n],
+              ] else [],
+@@ -427,7 +540,8 @@ local app = {
+ local cmdline = {
+     type: "wire-cell",
+     data: {
+-        plugins: ["WireCellGen", "WireCellPgraph", "WireCellSio", "WireCellSigProc", "WireCellRoot", "WireCellPytorch"],
++        plugins: ["WireCellGen", "WireCellPgraph", "WireCellSio", "WireCellSigProc", "WireCellRoot", "WireCellPytorch"]
++                 + (if fcl_params.inference_service != "TorchService" then ["WireCellTriton"] else []),
+         apps: ["Pgrapher"]
+     }
+ };
