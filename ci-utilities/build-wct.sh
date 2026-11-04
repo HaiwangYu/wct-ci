@@ -1,28 +1,44 @@
 #!/usr/bin/env bash
-# Clone and build wire-cell-toolkit for either a reference, PR branch, or PR merged into a reference.
-# Usage: ./build-wct.sh <ref|pr|merge-pr> <tag|master|PR_number> <src_dir> <install_dir> [base_ref]
+# Clone and build wire-cell-toolkit for a reference, PR branch, PR merged into a
+# reference, or a branch from a LOCAL git repo (to test local commits/cherry-picks).
+# Usage:
+#   ./build-wct.sh ref      <tag|master|branch> <src_dir> <install_dir>
+#   ./build-wct.sh pr       <PR_number>         <src_dir> <install_dir>
+#   ./build-wct.sh merge-pr <PR_number>         <src_dir> <install_dir> <base_ref>
+#   ./build-wct.sh local    <branch>            <src_dir> <install_dir> <local_repo_path>
 set -euo pipefail
 
-MODE="$1"     # "ref", "pr", or "merge-pr"
-TARGET="$2"   # tag/master for ref mode; PR number for pr/merge-pr mode
+MODE="$1"     # "ref", "pr", "merge-pr", or "local"
+TARGET="$2"   # tag/master/branch for ref; PR number for pr/merge-pr; branch for local
 SRC_DIR="$3"
 INSTALL_DIR="$4"
-BASE_REF="${5:-}"
+BASE_REF="${5:-}"   # base ref for merge-pr; local repo path for local mode
 
 WCT_REPO="https://github.com/WireCell/wire-cell-toolkit"
+
+# In local mode, clone from the on-disk repo (which carries un-pushed local
+# commits, e.g. cherry-picks) instead of the upstream GitHub URL.
+CLONE_SRC="$WCT_REPO"
+if [[ "$MODE" == "local" ]]; then
+    CLONE_SRC="$BASE_REF"
+    if [[ -z "$CLONE_SRC" || ! -d "$CLONE_SRC/.git" ]]; then
+        echo "ERROR: local mode requires a git repo path as the fifth argument" >&2
+        exit 1
+    fi
+fi
 
 if [[ -d "$SRC_DIR" ]]; then
     echo "Removing existing source dir: $SRC_DIR"
     rm -rf "$SRC_DIR"
 fi
 
-echo "Cloning $WCT_REPO -> $SRC_DIR"
-git clone "$WCT_REPO" "$SRC_DIR"
+echo "Cloning $CLONE_SRC -> $SRC_DIR"
+git clone "$CLONE_SRC" "$SRC_DIR"
 
 cd "$SRC_DIR"
 
-if [[ "$MODE" == "ref" ]]; then
-    echo "Checking out reference: $TARGET"
+if [[ "$MODE" == "ref" || "$MODE" == "local" ]]; then
+    echo "Checking out: $TARGET"
     git checkout "$TARGET"
 elif [[ "$MODE" == "pr" ]]; then
     echo "Fetching PR #$TARGET"
@@ -41,7 +57,7 @@ elif [[ "$MODE" == "merge-pr" ]]; then
     git -c user.name="wct-ci" -c user.email="wct-ci@example.invalid" \
         merge --no-edit FETCH_HEAD
 else
-    echo "ERROR: mode must be 'ref', 'pr', or 'merge-pr'" >&2
+    echo "ERROR: mode must be 'ref', 'pr', 'merge-pr', or 'local'" >&2
     exit 1
 fi
 

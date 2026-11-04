@@ -45,6 +45,8 @@ The final report is written into the run directory as `report-<label>.pdf`
 | `--ref <tag\|master>` | Reference to build and compare against (e.g. `master`, `0.33.0`) |
 | `--pr <N>` | GitHub PR number to test |
 | `--target-ref <ref>` | Test an arbitrary ref (tag/master/branch) against `--ref` instead of a PR. Mutually exclusive with `--pr`. |
+| `--target-local <repo>` | Test a branch of a LOCAL git repo (named by `--target-ref`) against `--ref`; builds un-pushed commits. |
+| `--ref-local <repo>` | Build the `--ref` branch from a LOCAL git repo instead of GitHub (e.g. master plus an env shim). |
 | `--merge-pr` | Test the PR as `<ref>` plus the PR head merged in, instead of testing the PR head directly (PR mode only) |
 | `--skip-build` | Skip clone, configure, and build entirely; use existing installs in the work dir |
 | `--skip-tests` | Skip `./wcb --tests --alltests` for ref and target; jump straight to gen/sigproc validation |
