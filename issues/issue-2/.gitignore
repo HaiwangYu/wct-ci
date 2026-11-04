@@ -1,0 +1,7 @@
+# Track only code and documents.  Reports, logs and plots stay local.
+*.pdf
+*.log
+out/
+
+# Scripts are excluded by the top-level *.sh pattern; keep ours.
+!prepare-branches.sh

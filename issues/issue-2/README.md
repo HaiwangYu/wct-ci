@@ -1,0 +1,131 @@
+# issue-2: validate wire-cell-toolkit PR #541
+
+- Tracking issue: https://github.com/HaiwangYu/wct-ci/issues/2
+- PR: https://github.com/WireCell/wire-cell-toolkit/pull/541 (brettviren,
+  branch `wcls-wires`, head `be6c8dc3`, 9 commits, +1837/-140). Needed for
+  https://github.com/LArSoft/larwirecell/pull/67.
+- Base at review time: master `25364c06` (merge of #540, TopoGrapher), 2026-11-04.
+
+The PR comment will be drafted in `review-comment.md` and posted only after
+review.
+
+## What the PR changes
+
+| commit | area | change |
+|---|---|---|
+| a831b66a | pgraph, cfg, util | adds TopoGrapher + `Graph::execute_drain()`; `cfg/multifan.jsonnet`; `WireSchema::correct()` |
+| b1c8ad88 | iface | typed `IHydraNode` adapters write the body's leftover input back to the any queues; VV casts element-wise |
+| c42a987e | aux | `FrameSync` clears the input it buffers |
+| 0d5bad6b | gen | `DeposOrBust` empty frame: `traces()` returns an empty vector, not null |
+| d5a19421 | gen | `EmpiricalNoiseModel` instances share spectrum caches (weak-pointer registry keyed on config) |
+| a78aacf8 | iface, gen, cfg | new `IDriftPlanes`, `DriftPlanes`; `AnodePlane`/`Drifter` take `drift_planes` |
+| ae37fed6 | pgraph | `Graph::execute()` uses the ready-set scheduler; TopoGrapher removed |
+| 8017d89b | pgraph docs | examination docs |
+| be6c8dc3 | sigproc/test | `check-ctoffset` FD-VD drift-distance closure check (manual; `--alltests` skips `check-*` scripts) |
+
+## How it is tested
+
+The usual wct-ci comparison (`ci-utilities/run-ci.sh`): build both sides,
+`./wcb --tests --alltests`, gen and sigproc validation, merged report.
+
+**Env problem.** Since 1387e712, master's `util/inc/WireCellUtil/Spdlog.h`
+`#error`s unless spdlog uses an external fmt. Every UPS spdlog on cvmfs here
+(v1_5_0 through v1_14_1b, all qualifiers) uses the bundled fmt, so master does
+not build as is. Workaround: a test-only shim on both sides that includes
+`spdlog/fmt/bundled/core.h` and `args.h` in the `#else` branch. Both sides get
+the identical shim, so it cancels in the comparison.
+
+**Branches** (made by `prepare-branches.sh` in
+`/exp/dune/app/users/yuhw/wct-pr-testing/pr541-repo`):
+
+- reference `ci/master-shim` = master + shim
+- target `ci/pr541-merged-shim` = master + merge of PR head + shim
+
+The target is the merge, not the PR head, because the merge is what would
+land and it exposes finding 1 below.
+
+**Run.** `run-ci.sh` got a `--ref-local <repo>` option (build the reference
+from a local repo, like `--target-local` does for the target). On dunebuild03,
+capped at 8 cores:
+
+```bash
+cd /exp/dune/app/users/yuhw/wct-ci/ci-utilities
+R=/exp/dune/app/users/yuhw/wct-pr-testing/pr541-repo
+JOBS=8 nohup taskset -c 0-7 \
+  /cvmfs/oasis.opensciencegrid.org/mis/apptainer/current/bin/apptainer exec --ipc --pid \
+  -B /cvmfs,/exp,/nashome,/opt,/run/user,/etc/hostname,/etc/hosts,/etc/krb5.conf \
+  /cvmfs/singularity.opensciencegrid.org/fermilab/fnal-dev-sl7:latest \
+  /bin/bash -c "./run-ci.sh --ref ci/master-shim --ref-local $R --target-local $R --target-ref ci/pr541-merged-shim" \
+  > /exp/dune/app/users/yuhw/wct-pr-testing/run-ci-pr541-merged-vs-master-.log 2>&1 &
+# then, outside the container:
+./make-report.sh /exp/dune/app/users/yuhw/wct-pr-testing/run-20261104-125726-target-local-ci_pr541-merged-shim
+```
+
+- Run dir: `/exp/dune/app/users/yuhw/wct-pr-testing/run-20261104-125726-target-local-ci_pr541-merged-shim`
+- Log: `/exp/dune/app/users/yuhw/wct-pr-testing/run-ci-pr541-merged-vs-master-.log`
+
+## Status
+
+| step | state |
+|---|---|
+| code read | done |
+| ref build `ci/master-shim` | done, clean (12:57-13:29, about 32 min); confirms the shim works |
+| target build `ci/pr541-merged-shim` | running (started 13:30) |
+| unit tests ref vs target | pending |
+| gen / sigproc validation | pending |
+| report PDF | pending |
+| PR comment drafted / reviewed / posted | pending |
+
+## Findings from reading the code
+
+1. **Blocking: TopoGrapher survives a merge into master.** #540 (merged
+   2026-11-04) added `TopoGrapher.{h,cxx}`, `Graph::execute_drain()` and
+   `pgraph/test/doctest_pgraph_drain.cxx`. The PR branch adds its own copy
+   (a831b66a) and removes it (ae37fed6), but does not contain #540's commit
+   151a5a88. Relative to the merge base the PR side has no TopoGrapher, so git
+   keeps master's: `git merge` is clean, and the result still registers
+   TopoGrapher, has `execute_drain()` duplicating the new `execute()`, and a
+   `Graph.h` comment saying "Pgrapher keeps using execute()". Fix: rebase on
+   master and redo the removal.
+2. **`cfg/multifan.jsonnet` per-port data.** `data` is merged unchanged into
+   every fan node in the tree, and the header suggests `{tag_rules: [...]}`.
+   `FrameFanout`/`FrameFanin` `tag_rules` (and FrameFanin `tags`) are one
+   entry per port, so nodes whose multiplicity differs from the full N get
+   wrong-length rules and leaves get rules for ports 0..m-1, not their global
+   ports. Only port-independent data is safe. `funcs.jsonnet` `multifanin`
+   handles this by replicating one rule per node multiplicity.
+3. Nits:
+   - Pgraph `Hydra` wrapper (`Wrappers.h`) returns before trimming inputs when
+     the body returns false, so input consumed by a body that then returns
+     false is re-delivered. No current hydra does this.
+   - `EmpiricalNoiseModel::channel_spectrum()` takes the instance mutex and the
+     shared mutex on every call, including cache hits (previously lock-free,
+     and racy). All anodes now share one mutex; worth checking contention under
+     multithreaded TbbFlow.
+   - `m_channel_packkey_cache[chid]` is set before the spectrum is computed; if
+     that throws, the next call hits `channel_amp.at()` and gets
+     `std::out_of_range`.
+4. Read as correct:
+   - `Graph::execute()` ready-set scheduler: runnability changes only when the
+     node or a neighbor fires, and rank is a total order, so it picks the same
+     node as the old reverse rescan. `doctest_pgraph_execute.cxx` checks this
+     firing for firing.
+   - Hydra any-queue write-back (TT/VT/TV/VV), FrameSync clear, DeposOrBust
+     empty trace vector. TbbFlow `HydraCat` passes a fresh one-element queue
+     per call, so it is unaffected.
+   - Shared spectrum cache: key covers spectra (file name or JSON dump),
+     nsamples, fft length, period, wire-length/gain/shaping resolution;
+     entries are never erased so returned references stay valid; lock order
+     is consistent.
+   - `IDriftPlanes` / `DriftPlanes`, `AnodePlane`/`Drifter` "not both" checks,
+     `WireSchema::correct()` refactor of `load()`'s fixer chain.
+   - `check-ctoffset` data files (`protodunevd_FR_imbalance3p_260501`,
+     `dunevd-coldbox-elecresp-top-psnorm_400`, `pdvd-*-noise-spectra-*`)
+     exist in upstream wire-cell-data.
+
+Not covered here: the PR head on its own (only the merge is built), and
+FD-VD full-job memory/runtime (the PR quotes 7.06 -> 5.74 GB peak).
+
+## CI results
+
+Pending.
