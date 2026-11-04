@@ -6,7 +6,7 @@
   https://github.com/LArSoft/larwirecell/pull/67.
 - Base at review time: master `25364c06` (merge of #540, TopoGrapher), 2026-11-04.
 
-The PR comment will be drafted in `review-comment.md` and posted only after
+The PR comment is drafted in `review-comment.md` and posted only after
 review.
 
 ## What the PR changes
@@ -69,12 +69,13 @@ JOBS=8 nohup taskset -c 0-7 \
 | step | state |
 |---|---|
 | code read | done |
-| ref build `ci/master-shim` | done, clean (12:57-13:29, about 32 min); confirms the shim works |
-| target build `ci/pr541-merged-shim` | running (started 13:30) |
-| unit tests ref vs target | pending |
-| gen / sigproc validation | pending |
-| report PDF | pending |
-| PR comment drafted / reviewed / posted | pending |
+| ref build `ci/master-shim` | done, clean (12:57-13:29); confirms the shim works |
+| target build `ci/pr541-merged-shim` | done, clean |
+| unit tests ref vs target | done: 38 vs 40 failures, 2 target-only, both explained below |
+| gen / sigproc validation | done: bit-identical to master |
+| report PDF | done |
+| PR comment drafted | done: `review-comment.md` (not posted) |
+| PR comment reviewed / posted | pending |
 
 ## Findings from reading the code
 
@@ -128,4 +129,39 @@ FD-VD full-job memory/runtime (the PR quotes 7.06 -> 5.74 GB peak).
 
 ## CI results
 
-Pending.
+Run dir `/exp/dune/app/users/yuhw/wct-pr-testing/run-20261104-125726-target-local-ci_pr541-merged-shim`,
+report `report-local-ci_pr541-merged-shim-vs-ci_master-shim.pdf`, summary
+`01-pr-review.txt` (all local, not in git).
+
+**Build.** Both sides build cleanly with the shim.
+
+**Unit tests** (`./wcb --tests --alltests`): reference 38 failures, target 40.
+The 38 are common to both (env: data files, ROOT/pytorch tests, bats needing
+inputs). No reference-only failures. Target-only:
+
+| test | cause | PR problem? |
+|---|---|---|
+| `build/gen/wcdoctest-gen` | the new `doctest_driftplanes` and `doctest_empiricalnoisemodel_shared` call `Testing::anodes("pdsp")`, which needs `detectors.jsonnet`; the CI `setup.sh` `WIRECELL_PATH` (wirecell v0_33_0 cfg) lacks it. With `WIRECELL_PATH=<src>/cfg:...` all 23 cases / 825 assertions pass. | no (env); same cause as the common `wcdoctest-aux/img/...` failures |
+| `cfg/test/test-multifan.jsonnet` | `RUNTIME ERROR: Field does not exist: all`: `std.all` needs jsonnet >= 0.19, UPS has gojsonnet v0_18_0 (newest on cvmfs). With `std.all` replaced by `std.foldl(function(a, b) a && b, xs, true)` the test passes. | yes, portability (reported) |
+
+New doctests with a full `WIRECELL_PATH`: `wcdoctest-iface` (47 assertions),
+`wcdoctest-pgraph` (58), `wcdoctest-aux` (32 cases incl. FrameSync),
+`wcdoctest-gen` (23 cases): all pass.
+
+**gen / sigproc** (PDSP, Pgrapher). Compared the npy arrays inside the
+output tars:
+
+| output | result |
+|---|---|
+| gen `signal.tar.bz2` frame (2560 x 6000) | identical |
+| gen `noise.tar.bz2` frame (2560 x 6000) | identical |
+| sigproc `sp.tar.bz2` frame + summary | identical |
+
+(`cmp_tars.py ref-gen/signal.tar.bz2 pr-gen/signal.tar.bz2`, etc.)
+
+Wall time, ref vs target: signal 30.8 / 30.7 s, noise 9.2 / 9.0 s, sigproc
+40.6 / 40.0 s.
+
+So for these jobs the new scheduler and the shared noise cache change neither
+output nor time. The jobs are single-APA and too small to show the O(V^2)
+gain or the multi-anode memory saving.
