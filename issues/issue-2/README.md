@@ -6,8 +6,9 @@
   https://github.com/LArSoft/larwirecell/pull/67.
 - Base at review time: master `25364c06` (merge of #540, TopoGrapher), 2026-11-04.
 
-The PR comment is drafted in `review-comment.md` and posted only after
-review.
+The PR comment (`review-comment.md`) is posted at
+https://github.com/WireCell/wire-cell-toolkit/pull/541#issuecomment-6643298694.
+It has an AI section and a preamble for human notes.
 
 ## What the PR changes
 
@@ -74,8 +75,8 @@ JOBS=8 nohup taskset -c 0-7 \
 | unit tests ref vs target | done: 38 vs 40 failures, 2 target-only, both explained below |
 | gen / sigproc validation | done: bit-identical to master |
 | report PDF | done |
-| PR comment drafted | done: `review-comment.md` (not posted) |
-| PR comment reviewed / posted | pending |
+| PR comment drafted | done: `review-comment.md` |
+| PR comment posted | done: [comment](https://github.com/WireCell/wire-cell-toolkit/pull/541#issuecomment-6643298694); human preamble to be filled in |
 
 ## Findings from reading the code
 

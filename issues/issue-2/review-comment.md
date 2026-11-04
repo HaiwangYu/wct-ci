@@ -1,8 +1,17 @@
-<!-- DRAFT for https://github.com/WireCell/wire-cell-toolkit/pull/541 — not posted -->
+<!-- Posted to https://github.com/WireCell/wire-cell-toolkit/pull/541 -->
 
-Thanks Brett. I read through the changes and ran our local CI on this PR.
+<!-- Human preamble: edit this section on GitHub. -->
+### Notes from Haiwang
 
-**What I tested**
+_(to be added)_
+
+---
+
+### AI-assisted review (Claude Code)
+
+This section was generated with Claude Code. It read the changes and ran our local wct-ci comparison on this PR.
+
+**What was tested**
 
 - Target: current master `25364c06` (which includes #540) with this PR's head `be6c8dc3` merged in. Reference: master `25364c06`.
 - Fermilab SL7 container, dunesw v10_17_00d00 `e26:prof` UPS stack. That stack's spdlog uses bundled fmt, so both sides carry the same one-line local shim to `Spdlog.h`; it is not part of the comparison.
@@ -27,4 +36,4 @@ Thanks Brett. I read through the changes and ran our local CI on this PR.
 - In `channel_spectrum()`, `m_channel_packkey_cache[chid]` is set before the spectrum is built. If building throws, a later call hits `channel_amp.at()` and gets `std::out_of_range` instead of the original error.
 - The Pgraph `Hydra` wrapper returns before trimming its input edges when the body returns false. With the new write-back, a body that consumes input and then returns false would see it again. No current hydra does that; maybe add a sentence to the `IHydraNode` contract.
 
-The rest looks good to me: the ready-set `execute()` (with the firing-for-firing doctest against the old rescan), the hydra any-queue write-back, the FrameSync and DeposOrBust fixes, the shared-cache key, `IDriftPlanes`/`DriftPlanes`, and `WireSchema::correct()`.
+The rest reads as correct: the ready-set `execute()` (with the firing-for-firing doctest against the old rescan), the hydra any-queue write-back, the FrameSync and DeposOrBust fixes, the shared-cache key, `IDriftPlanes`/`DriftPlanes`, and `WireSchema::correct()`.
