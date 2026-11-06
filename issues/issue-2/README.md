@@ -142,7 +142,7 @@ inputs). No reference-only failures. Target-only:
 
 | test | cause | PR problem? |
 |---|---|---|
-| `build/gen/wcdoctest-gen` | the new `doctest_driftplanes` and `doctest_empiricalnoisemodel_shared` call `Testing::anodes("pdsp")`, which needs `detectors.jsonnet`; the CI `setup.sh` `WIRECELL_PATH` (wirecell v0_33_0 cfg) lacks it. With `WIRECELL_PATH=<src>/cfg:...` all 23 cases / 825 assertions pass. | no (env); same cause as the common `wcdoctest-aux/img/...` failures |
+| `build/gen/wcdoctest-gen` | the new `doctest_driftplanes` and `doctest_empiricalnoisemodel_shared` call `Testing::anodes("pdsp")`, which needs `detectors.jsonnet`; the CI `setup.sh` `WIRECELL_PATH` (wirecell v0_33_0 cfg) lacks it. With `detectors.jsonnet` on the path (`/exp/dune/app/users/yuhw/wire-cell-data`, as the `in-gpvm-sl7.sh` wcdev setup gives) all 23 cases / 825 assertions pass. | no (env); same cause as the common `wcdoctest-aux/img/...` failures |
 | `cfg/test/test-multifan.jsonnet` | `RUNTIME ERROR: Field does not exist: all`: `std.all` needs jsonnet >= 0.19, UPS has gojsonnet v0_18_0 (newest on cvmfs). With `std.all` replaced by `std.foldl(function(a, b) a && b, xs, true)` the test passes. | yes, portability (reported) |
 
 New doctests with a full `WIRECELL_PATH`: `wcdoctest-iface` (47 assertions),
@@ -182,5 +182,22 @@ intermediate TopoGrapher; commit 10 is the multifan fix. Tree diff vs the
 CI-tested `ci/pr541-merged-shim` (excluding the shim): only the TopoGrapher
 files, `Graph::execute_drain()`, `doctest_pgraph_drain.cxx` removed, plus
 `cfg/multifan.jsonnet` and its test. The tested Pgrapher/gen/sigproc code is
-unchanged, so the CI results above still apply; the new head was not rebuilt.
+unchanged, so the CI results above still apply.
 The three minor nits were not changed (marked "no change needed").
+
+### CI on `507bd088` (2026-11-06)
+
+`ci/pr541-507bd088-shim` = PR head `507bd088` + shim (made by hand in
+`pr541-repo`), against `ci/master-shim`, same launch as above with
+`--target-ref ci/pr541-507bd088-shim`.
+
+- Run dir `/exp/dune/app/users/yuhw/wct-pr-testing/run-20261106-125531-target-local-ci_pr541-507bd088-shim`,
+  log `run-ci-pr541-507bd088-vs-master.log`.
+- Build: both clean.
+- Unit tests: reference 38, target 39 failures. The only target-only one is
+  `wcdoctest-gen` (env, as before). `test-multifan.jsonnet` now passes.
+- With the wcdev `WIRECELL_PATH` (includes `wire-cell-data`): `wcdoctest-gen`
+  23/23 cases, `wcdoctest-aux` 32/32, `wcdoctest-pgraph` 3/3,
+  `wcdoctest-iface` 2/2, all pass.
+- gen signal, gen noise, sigproc frames: bit-identical to master. Wall time
+  ref / target: signal 30.8 / 30.6 s, noise 9.3 / 9.3 s, sigproc 40.2 / 40.2 s.
