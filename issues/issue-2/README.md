@@ -166,3 +166,21 @@ Wall time, ref vs target: signal 30.8 / 30.7 s, noise 9.2 / 9.0 s, sigproc
 So for these jobs the new scheduler and the shared noise cache change neither
 output nor time. The jobs are single-APA and too small to show the O(V^2)
 gain or the multi-anode memory saving.
+
+## PR update `507bd088` (force push, 2026-11-05)
+
+Checked 2026-11-06 against the three requested changes:
+
+| item | state | how checked |
+|---|---|---|
+| 1. rebase, TopoGrapher removal | fixed | PR now based on master `25364c06` (contains 151a5a88); no `TopoGrapher` / `execute_drain` in code, only history notes in `pgraph/docs/examination/*.md` |
+| 2. `std.all` in test | fixed | local `all()` via `foldl`; `test-multifan.jsonnet` passes on gojsonnet v0_18_0 |
+| 3. multifan per-port `data` | fixed | `data` may be `function(node)` with `multiplicity`, `leaf`, `offset`, `ports`; doc says objects are port-independent only. The 12-way `FrameFanout` example now gives leaf rules `orig0..5` and `orig6..11`, root plain copy |
+
+`git range-diff`: commits 2-9 identical patches; commit 1 drops the
+intermediate TopoGrapher; commit 10 is the multifan fix. Tree diff vs the
+CI-tested `ci/pr541-merged-shim` (excluding the shim): only the TopoGrapher
+files, `Graph::execute_drain()`, `doctest_pgraph_drain.cxx` removed, plus
+`cfg/multifan.jsonnet` and its test. The tested Pgrapher/gen/sigproc code is
+unchanged, so the CI results above still apply; the new head was not rebuilt.
+The three minor nits were not changed (marked "no change needed").
