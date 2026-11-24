@@ -1,0 +1,179 @@
+# Release build test: wire-cell-toolkit 0.38.1 as a UPS product
+
+Status: **e26 OK; e28 and c14 fail on 0.38.1 source errors** (2026-11-24). Plan approved 2026-11-24; open questions taken at the proposed defaults.
+
+Goal: check that WCT [0.38.1](https://github.com/WireCell/wire-cell-toolkit/releases/tag/0.38.1)
+(tag commit `054f7600`, 2026-11-17) builds, installs and declares as a UPS
+product with the Fermilab SSI build shim, for one gcc and one clang qualifier.
+
+Build repo: `/exp/dune/app/users/yuhw/build-framework-wirecell-ssi-build`
+(branch `v0_36.x`, last used for 0.37.0 = `v0_37_0a`, e26 + c14, June 2026).
+
+## Qualifiers
+
+What cvmfs has, and what the build repo already supports (`verify_quals --cqual={e26,e28,c14}`):
+
+| qual | compiler | C++ std (set by `build_wirecell.sh`) | all deps on cvmfs? | libtorch |
+|---|---|---|---|---|
+| e26 | gcc 12.1.0 | c++17 | yes | yes |
+| **e28** | **gcc 13.1.0 (newest gcc)** | c++20 | yes | yes |
+| **c14** | **clang 14.0.6 (newest usable clang)** | c++17, libc++ | yes | **no** (optional, skipped) |
+
+- clang 15.0.7 is on cvmfs, but no dependency (spdlog, fmt, boost, root,
+  hdf5, ...) is built for a `c15` qualifier, so c14 is the newest clang we can use.
+- No gcc newer than 13.1.0 (`e28`) is on cvmfs.
+- Deps from `ups/wirecell.table`, same for all three: spdlog v1_14_1 (external
+  fmt), fmt v11_0_2, root v6_28_12, boost v1_82_0, jsoncpp v1_9_5b, gojsonnet
+  v0_18_0a, tbb v2021_9_0, hdf5 v1_12_2b, libtorch v2_1_1b (optional), triton
+  v2_25_0d (optional).
+
+**Proposed:** build e28 prof and c14 prof (newest gcc and clang), plus e26 prof
+because that is the qualifier dunesw/larsoft production uses. See open question 1.
+
+## Pre-checks already done on the 0.38.1 source
+
+| check | result |
+|---|---|
+| `Spdlog.h` `#error`s without `SPDLOG_FMT_EXTERNAL` (since 1387e712) | OK: the shim uses spdlog v1_14_1 built with external fmt and adds `-DSPDLOG_FMT_EXTERNAL` + `-lfmt` |
+| in-script patch: clang structured-binding capture, `clus/src/NeutrinoEnergyReco.cxx` | still needed, 2 matching lines (sed patches both) |
+| in-script patch: gcc 13 pessimizing-move, `quickhull/src/QuickHull.cxx` | already fixed upstream (0 matches, sed is a no-op) |
+| in-script patch: gcc 13 dangling-reference, `aux/src/ClusterArrays.cxx` | still needed, matches |
+| `wscript` `VERSION = ...` line the shim rewrites | present |
+| `apps/apps/wcsonnet.cxx`, `wcwires.cxx` (removed by the shim) | present |
+| new package `spng` | skipped by default (needs `--with-spng=yes`), no action |
+| C++ standard | wscript default c++17; shim passes c++20 for e28 (as for 0.37.0) |
+
+`sed` returns 0 even when nothing matches, so a stale patch would only show up
+as a compile error, not as an early failure.
+
+## Environment
+
+Everything (bootstrap, build, smoke test) runs inside the Fermilab SL7
+apptainer via the build repo's `in-sl7.sh` (sources `setup_dune.sh`). The
+host is EL9 (glibc 2.34), but every dependency on cvmfs is an SL7 build
+(`Linux64bit+3.10-2.17`), and the installed products carry that flavor, as
+for dunesw/larsoft UPS releases. A native EL9 build would need Spack
+(`spack-fnal-*` on cvmfs) and is out of scope.
+
+## Resource limits (node dunebuild02: 16 cores, 30 GB RAM)
+
+Keep the build under 50% of the node:
+
+- **CPU**: `taskset -c 0-7` around the whole run, and `CETPKG_J=8` (the shim's
+  `ncores` reads it; its default is already half the cores).
+- **Memory**: run inside `systemd-run --user --scope -p MemoryMax=15G` (the
+  user cgroup has the memory controller delegated here, so the cap is
+  enforced). If a compile is OOM-killed, rerun that qualifier with `CETPKG_J=6`.
+- **Serial**: one qualifier at a time.
+- **Disk**: `/exp/dune/app/users/yuhw` uses 78 of 110 GiB. 0.37.0a (2 quals,
+  build trees included) is 8 GiB, so three quals need about 12 GiB. If needed,
+  delete the `build/` trees of already installed flavors, as before.
+
+Previous timing (0.37.0, 8 jobs): e26 build 8.5 min, c14 6 min. Expect about
+10 min per qualifier, 30-40 min in all.
+
+## Steps
+
+1. **Version bump** in the build repo, on a new local branch `v0_38.x` (not pushed):
+   `version_info.sh`: `origpkgver=v0_38_1`, `pkgver=${origpkgver}a` (the `a`
+   marks the in-script patches, as for `v0_36_1a` / `v0_37_0a`).
+2. **Driver**: add `run-prof-builds.sh <cqual>...` (generalises
+   `run-e26-c14-prof.sh`, keeps its `PRODUCTS` pinning), so
+   `run-prof-builds.sh e26 e28 c14` builds them in order with one log per qualifier.
+3. **Bootstrap** (clones tag 0.38.1, creates `products/wirecell/v0_38_1a`):
+   ```bash
+   cd /exp/dune/app/users/yuhw/build-framework-wirecell-ssi-build
+   ./in-sl7.sh ./bootstrap.sh /exp/dune/app/users/yuhw/products/ > bootstrap-0.38.1.log 2>&1
+   ```
+4. **Build** in the background, capped:
+   ```bash
+   CETPKG_J=8 nohup systemd-run --user --scope -p MemoryMax=15G \
+     taskset -c 0-7 ./in-sl7.sh ./run-prof-builds.sh e26 e28 c14 \
+     > build-0.38.1-overall.log 2>&1 &
+   ```
+   Done when the overall log prints `ALL BUILDS DONE`.
+5. **Pass criteria per qualifier**:
+   - log has `INFO: wirecell is installed at .../wirecell/v0_38_1a/Linux64bit+3.10-2.17-<cq>-prof`
+   - `bin/wire-cell` and `lib/libWireCellApps.so` exist in that dir
+   - libtorch/triton plugins built where the deps exist (`libWireCellPytorch.so`,
+     `libWireCellTriton.so` for e26/e28; not for c14)
+6. **Smoke test** each installed flavour in the container:
+   `setup wirecell v0_38_1a -q <cq>:prof -z /exp/dune/app/users/yuhw/products:$PRODUCTS`, then
+   `wire-cell --help`, `ldd $(which wire-cell) | grep 'not found'` (expect none),
+   and a short `wire-cell` run that only loads all plugins, e.g. `-p WireCellGen -p WireCellSigProc ...` with an empty config.
+7. **Record** results in this doc (versions, times, warnings, any patch
+   needed) and commit to wct-ci. Commit the build repo changes on its local
+   branch only.
+
+Watch for: new gcc 13 / clang 14 warnings promoted by `-Werror` in code that
+is new since 0.37.0 (the most likely failure), and libtorch's bundled fmt v10
+colliding with fmt v11 (already worked around in `build_wirecell.sh`).
+
+## Out of scope
+
+- Unit tests (`wcb --alltests`, i.e. `WANT_TESTS`), gen/sigproc validation:
+  covered by the `run-ci.sh` comparison, not by this packaging check (see open question 2).
+- debug builds, `c15`, publishing to scisoft/cvmfs.
+
+## Decisions
+
+1. gcc qualifiers: both e26 (production) and e28 (newest), plus c14.
+2. No unit tests during the build (`WANT_TESTS` off): build, install, smoke test only.
+3. Build repo: local branch `v0_38.x`, commit `113bfc3` (version bump +
+   `run-prof-builds.sh`), not pushed to cdcvs.
+
+## Results
+
+Build repo branch `v0_38.x`: `113bfc3` version bump + driver, `051b342`
+driver exports `JOBS`, `6a5e6c7` `smoke-test.sh`. Logs in the build repo:
+`build-0.38.1-overall.log`, `build_v0_38_1a_<cq>_prof.log`.
+
+| qual | result | build time (4 jobs) | notes |
+|---|---|---|---|
+| e26 prof | **OK**, installed + declared | 1h06m build, 67 min total | 846 tasks; 20 libs incl. Pytorch, Triton; smoke test passes |
+| e28 prof | **FAIL** at task 559/845 | 48 min | gcc 13 `-Werror=dangling-reference`, `clus/test/doctest_wpid_params_fallback.cxx:46,50,54,58` |
+| c14 prof | **FAIL** at task 140/508 | 6 min | clang `-Werror,-Wc++20-attribute-extensions`: `[[unlikely]]` in `clus/inc/WireCellClus/PRGraph.h:358,372`, `PRShower.h:422` |
+
+waf stops at the first failing tasks, so e28 and c14 may have more errors
+past these points.
+
+### The two source errors
+
+- **c14:** WCT builds as C++17 (wscript default), and `[[likely]]`/`[[unlikely]]`
+  are C++20. clang warns (`-Wc++20-attribute-extensions`), `-Werror` makes it
+  fatal. gcc accepts it silently in C++17, and e28 builds as C++20, so only
+  clang fails. These are the only three uses in the tree. Real portability
+  bug; fix upstream by dropping the attributes (or a C++17-safe macro).
+- **e28:** `const auto& t = Facade::resolve_wpid_params(p, WirePlaneId(...), fb);`.
+  The function returns a reference into the map `p`, so nothing dangles;
+  gcc 13's `-Wdangling-reference` heuristic fires because a temporary
+  `WirePlaneId` is passed by const reference. False positive, but fatal under
+  `-Werror`. Fix: copy (`const auto t = ...`) or name the key. Test code only.
+
+### Memory and parallelism
+
+- `wcb build` ignores `CETPKG_J`: the shim passes `--jobs` only to
+  `wcb configure`, and waf's build takes its job count from `$JOBS`, else the
+  number of online CPUs (16 here; `taskset` does not change it). The first
+  three attempts (`CETPKG_J` = 8, 5, 3) all ran 16 compiles and were
+  OOM-killed at the 15 GB cap about 5 min in. `run-prof-builds.sh` now
+  exports `JOBS`. `run-e26-c14-prof.sh` still has the problem (0.37.0 was
+  probably built with 16 jobs).
+- 0.38.1 `clus/` compiles are heavy at `-O3 -g` (gcc 12): peak RSS
+  `TrackFitting.cxx` 3.7 GB, `NeutrinoShowerClustering.cxx` 3.0 GB,
+  `TaggerCheckNeutrino.cxx` 2.8 GB, `doctest_clus_knob_defaults.cxx` 2.6 GB,
+  `MultiAlgBlobClustering.cxx` 2.6 GB. With `JOBS=8` the build hit 15 GB;
+  `JOBS=4` peaked at about 13 GB. Rule of thumb: about 4 jobs per 15 GB.
+
+### Smoke test (e26)
+
+`./in-sl7.sh ./smoke-test.sh e26 <log>`: UPS setup OK, `ldd` finds no missing
+libraries for `wire-cell` and all 19 `libWireCell*.so`, all 19 plugins load,
+an empty Pgrapher runs, rc 0.
+
+### Next
+
+- Report the two errors upstream (issue or PR on wire-cell-toolkit).
+- To finish e28/c14 locally: add the two fixes as in-script patches in
+  `build_wirecell.sh` (like the existing `ClusterArrays.cxx` one) and rebuild
+  e28 and c14 (about 50 + 40 min at 4 jobs), then smoke test them.
