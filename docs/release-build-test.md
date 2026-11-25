@@ -203,7 +203,7 @@ with `wcb build -k`, two passes):
   the tag except `version.txt`. Pushed directly (master needs no reviews).
 - Release: https://github.com/WireCell/wire-cell-toolkit/releases/tag/0.38.2
 
-**Build repo** (local branch `v0_38.x`, not pushed): `3a484a8` drops the
+**Build repo** (branch `v0_38.x`, pushed to cdcvs origin 2026-11-25 at `c494a5b`, incl. a `.gitignore` for logs): `3a484a8` drops the
 in-script `sed` source patches (`NeutrinoEnergyReco`, `QuickHull`,
 `ClusterArrays`), `pkgver=v0_38_2` (no letter: no local patches),
 `bootstrap.sh` honours `WIRECELL_SOURCEURL` (used to bootstrap from the local
