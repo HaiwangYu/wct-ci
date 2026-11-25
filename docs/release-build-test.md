@@ -1,6 +1,6 @@
-# Release build test: wire-cell-toolkit 0.38.1 as a UPS product
+# Release build test: wire-cell-toolkit 0.38.1 / 0.38.2 as a UPS product
 
-Status: **e26 OK; e28 and c14 fail on 0.38.1 source errors** (2026-11-24). Plan approved 2026-11-24; open questions taken at the proposed defaults.
+Status: **done: WCT 0.38.2 released; e26, e28, c14 all build** (2026-11-24). 0.38.1: e26 OK, e28/c14 failed on source errors, fixed in 0.38.2.
 
 Goal: check that WCT [0.38.1](https://github.com/WireCell/wire-cell-toolkit/releases/tag/0.38.1)
 (tag commit `054f7600`, 2026-11-17) builds, installs and declares as a UPS
@@ -177,3 +177,48 @@ an empty Pgrapher runs, rc 0.
 - To finish e28/c14 locally: add the two fixes as in-script patches in
   `build_wirecell.sh` (like the existing `ClusterArrays.cxx` one) and rebuild
   e28 and c14 (about 50 + 40 min at 4 jobs), then smoke test them.
+
+## 0.38.2 (2026-11-24)
+
+Decision (user): fix the code in WCT, not with build-script patches; push to
+`master` and `0.38.x`; release 0.38.2 once all three qualifiers compile;
+memory cap raised to 26 GB.
+
+**Source fixes** (finding all of them: resumed the failed 0.38.1 build trees
+with `wcb build -k`, two passes):
+
+| file | compiler | problem | fix |
+|---|---|---|---|
+| `clus/inc/WireCellClus/PRGraph.h`, `PRShower.h` | clang 14 | `[[unlikely]]` is C++20 | dropped |
+| `clus/src/CheckSTM_Michel.cxx`, `NeutrinoEnergyReco.cxx` | clang 14 | lambda captures a structured binding (not C++17) | `.first`/`.second` |
+| `hio/src/Tensors.cxx` | clang 14 | `-Wsometimes-uninitialized` (`raise<>` not `[[noreturn]]`) | initialise `dtype` |
+| `aux/src/ClusterArrays.cxx` | gcc 13 | `-Wdangling-reference` via multi_array proxy | copy |
+| `clus/test/doctest_wpid_params_fallback.cxx` | gcc 13 | `-Wdangling-reference` (false positive) | copy |
+| `util/test/doctest-configuration.cxx` | gcc 13 | `[[nodiscard]]` `std::hash` result discarded | `(void)` |
+
+**WCT** (clone `/exp/dune/app/users/yuhw/wct-pr-testing/wct-0.38.2`):
+- `0.38.x`: `8e664a47`, `07f3f919` (fixes), `5997d893` "Set version to 0.38.2"
+  (`waft/release 0.38.2`), tag `0.38.2` (object `3ec40a33`).
+- `master`: same fixes cherry-picked, `ecb239cd`, `f604f815`; source equals
+  the tag except `version.txt`. Pushed directly (master needs no reviews).
+- Release: https://github.com/WireCell/wire-cell-toolkit/releases/tag/0.38.2
+
+**Build repo** (local branch `v0_38.x`, not pushed): `3a484a8` drops the
+in-script `sed` source patches (`NeutrinoEnergyReco`, `QuickHull`,
+`ClusterArrays`), `pkgver=v0_38_2` (no letter: no local patches),
+`bootstrap.sh` honours `WIRECELL_SOURCEURL` (used to bootstrap from the local
+tag before pushing), `run-prof-builds.sh` `CLEAN_BUILD=1`.
+
+**Verification** before pushing: SSI build of the local `0.38.2` tag from
+scratch, no source patches, release flags, `JOBS=6`, 8 cores, 26 GB cap
+(peak 14.7 GB):
+
+| qual | tasks | build | install | smoke test |
+|---|---|---|---|---|
+| e26 prof | 846/846 | 47 min | OK | OK, 19 plugins |
+| e28 prof | 846/846 | 48 min | OK | OK, 19 plugins |
+| c14 prof | 830/830 | 33 min | OK | OK, 18 plugins (no libtorch) |
+
+Installs: `/exp/dune/app/users/yuhw/products/wirecell/v0_38_2/Linux64bit+3.10-2.17-{e26,e28,c14}-prof`.
+To free quota, the v0_38_1a build trees (21 GiB) were deleted and the 0.38.2
+build trees removed after each install; the v0_38_1a e26 install remains.
