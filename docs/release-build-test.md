@@ -222,3 +222,18 @@ scratch, no source patches, release flags, `JOBS=6`, 8 cores, 26 GB cap
 Installs: `/exp/dune/app/users/yuhw/products/wirecell/v0_38_2/Linux64bit+3.10-2.17-{e26,e28,c14}-prof`.
 To free quota, the v0_38_1a build trees (21 GiB) were deleted and the 0.38.2
 build trees removed after each install; the v0_38_1a e26 install remains.
+
+## SciSoft feedback (2026-11-28): use spdlog's built-in fmt
+
+SciSoft (Lynn Garren) cannot use an external fmt: per Redmine #30691,
+larwirecell picked up libtorch's bundled fmt 10.1 headers ahead of external
+fmt v11 and failed to link against a `libspdlog` built with `fmt::v11`.
+LArSoft (`v10_20_09_03` and later) uses `spdlog v1_14_1b` with its built-in
+fmt 10.2.1; wirecell `v0_37_1a` on cvmfs is built that way. Our 0.38.2 test
+builds used the external-fmt shim (wirecell itself links fine because the
+shim hides libtorch's `include/fmt`; downstream packages can't).
+
+WCT 0.38's `Spdlog.h` `#error`s without `SPDLOG_FMT_EXTERNAL` (1387e712).
+Proposal (restore built-in fmt support in WCT, 0.38.3; rebase shim on its
+master `v0_37_1a`; validate e26/e28/c14 plus a larwirecell build) and
+questions for Brett: https://github.com/WireCell/wire-cell-toolkit/issues/553
