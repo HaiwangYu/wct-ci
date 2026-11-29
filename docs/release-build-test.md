@@ -237,3 +237,26 @@ WCT 0.38's `Spdlog.h` `#error`s without `SPDLOG_FMT_EXTERNAL` (1387e712).
 Proposal (restore built-in fmt support in WCT, 0.38.3; rebase shim on its
 master `v0_37_1a`; validate e26/e28/c14 plus a larwirecell build) and
 questions for Brett: https://github.com/WireCell/wire-cell-toolkit/issues/553
+
+## 0.38.2 with spdlog's built-in fmt (Lynn's setup), 2026-11-28
+
+Build repo branch `v0_38_2-builtin-fmt` (local, from shim master `v0_37_1a`):
+`c8a9875` (`v0_38_2a`, `patch/wirecell-0.38.2.patch` = `Spdlog.h` only:
+bundled `core.h`/`args.h` instead of the `#error`, bundled `ostream.h`; plus
+our driver, smoke test, `.gitignore`, `WIRECELL_SOURCEURL`), `1949b81`
+(`root v6_28_12` for e26/c14: `root v6_30_06` exists on cvmfs only for e28;
+LArSoft v11 and wirecell `v0_37_1a` are e28-only). Source: public tag 0.38.2.
+
+Limits: all 16 cores, `JOBS=8`, scope `MemoryMax=25G` (user: keep the node
+below 95%). Peak 19.9 GB scope, 62% node memory.
+
+| qual | spdlog | root | build | smoke test | fmt symbols |
+|---|---|---|---|---|---|
+| e26 prof | v1_14_1b | v6_28_12 | OK, 45 min | OK, 19 plugins | `fmt::v10` only, no libfmt |
+| e28 prof | v1_14_1b | v6_30_06 | OK, 45 min | OK, 19 plugins | `fmt::v10` only, no libfmt |
+| c14 prof | v1_14_1b | v6_28_12 | OK, 32 min | OK, 18 plugins (no libtorch) | `fmt::v10` only, no libfmt |
+
+So 0.38.2 compiles with spdlog's bundled fmt 10.2.1 under the release
+`-Werror` flags; the only WCT change needed is the `Spdlog.h` one proposed in
+WireCell/wire-cell-toolkit#553. Not yet done: building larwirecell against it.
+Installs: `/exp/dune/app/users/yuhw/products/wirecell/v0_38_2a/`.
