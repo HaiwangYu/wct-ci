@@ -260,3 +260,22 @@ So 0.38.2 compiles with spdlog's bundled fmt 10.2.1 under the release
 `-Werror` flags; the only WCT change needed is the `Spdlog.h` one proposed in
 WireCell/wire-cell-toolkit#553. Not yet done: building larwirecell against it.
 Installs: `/exp/dune/app/users/yuhw/products/wirecell/v0_38_2a/`.
+
+## WCT PR #554 (Brett: allow spdlog bundled fmt again), 2026-11-30
+
+PR head `14c45269` (master `f604f815` + PR), built as local tag `0.38.3` from
+scratch clone `/exp/dune/app/users/yuhw/wct-pr-testing/pr554-src`; shim =
+worktree `/exp/dune/app/users/yuhw/wct-pr-testing/ssi-pr554` of
+`v0_38_2-builtin-fmt` with `pkgver=v0_38_3pr554` and the patch-file step
+removed (uncommitted). spdlog v1_14_1b built-in fmt, no source patches,
+release flags. 16 cores, `JOBS=8`, scope `MemoryMax=25G`: scope peak 23.7 GB,
+**node peaked at 94%** (other users' load grew) -- use ~22 GB / 7 jobs next time.
+
+| qual | root | build | smoke test |
+|---|---|---|---|
+| e26 prof | v6_28_12 | OK, 52 min | OK, 19 plugins, `fmt::v10` only |
+| e28 prof | v6_30_06 | OK, 45 min | OK, 19 plugins, `fmt::v10` only |
+| c14 prof | v6_28_12 | OK, 33 min | OK, 18 plugins, `fmt::v10` only |
+
+Review: no blocking issues. Draft PR comment: `docs/pr554-review-comment.md`
+(not posted). With #554 merged, a 0.38.3 release needs no shim patch file.
