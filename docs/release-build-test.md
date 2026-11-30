@@ -279,3 +279,19 @@ release flags. 16 cores, `JOBS=8`, scope `MemoryMax=25G`: scope peak 23.7 GB,
 
 Review: no blocking issues. Draft PR comment: `docs/pr554-review-comment.md`
 (not posted). With #554 merged, a 0.38.3 release needs no shim patch file.
+
+## WCT 0.38.3 released (2026-11-30)
+
+- PR #554 review posted (https://github.com/WireCell/wire-cell-toolkit/pull/554#issuecomment-7293562431),
+  then merged on `master` (merge `ce94a478`, pinned to the tested head `14c45269`).
+- `0.38.x`: #554 cherry-picked (`3195f0a9`), `waft/release 0.38.3` -> `00a89a95`,
+  tag `0.38.3` (object `1d65768a`). Source identical to the tested PR head and
+  to master except `version.txt`, so the PR #554 test builds (e26/e28/c14, no
+  patches, built-in fmt) stand for the release; not rebuilt from the tag.
+- Release: https://github.com/WireCell/wire-cell-toolkit/releases/tag/0.38.3
+- Shim: branch `v0_38_3` pushed to cdcvs (`e0f3258`), a fast-forward of
+  SciSoft master `v0_37_1a`: spdlog v1_14_1b built-in fmt, no fmt product,
+  root v6_30_06 (e28) / v6_28_12 (e26, c14), `pkgver=v0_38_3`, no patch file.
+  Config identical to the tested `ssi-pr554` worktree except `pkgver`.
+  Bootstrap from the public tag checked. The older `v0_38.x` branch on cdcvs
+  (external fmt) is superseded.
