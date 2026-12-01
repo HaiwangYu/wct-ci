@@ -295,3 +295,25 @@ Review: no blocking issues. Draft PR comment: `docs/pr554-review-comment.md`
   Config identical to the tested `ssi-pr554` worktree except `pkgver`.
   Bootstrap from the public tag checked. The older `v0_38.x` branch on cdcvs
   (external fmt) is superseded.
+
+## larwirecell (PR #67) against wirecell v0_38_3, 2026-11-30
+
+- wirecell `v0_38_3` e28:prof built with the pushed shim branch `v0_38_3`
+  from the public tag (50 min, `JOBS=7`, `MemoryMax=22G`; peak 19 GB, node 52%).
+- larwirecell PR #67 (`c7f4a4e`, `wcls-wires`), only change: `ups/product_deps`
+  `wirecell v0_38_1` -> `v0_38_3`. mrb dev area
+  `/exp/dune/app/users/yuhw/wct-pr-testing/larwirecell-v0_38_3` on `larsoft v11_00_00`
+  e28:prof (larevt/larsim v11_00_00); `mrbsetenv` picked `wirecell v0_38_3`
+  (our products) and `spdlog v1_14_1b`. Scripts: `docs/larwirecell-v0_38_3/`.
+- `mrb i`: **SUCCESS**, 0 compiler warnings.
+- Libraries reference only `fmt::v10` (3 undefined, from libspdlog), no
+  `fmt::v11`, no libfmt. `ldd`: nothing missing.
+- `lar --print-description` loads WireCellToolkit, WireCellNoiseFilter,
+  WireSchemaFileWriter (modules), WireSchemaService, WCLS (tool);
+  `wire-cell` loads WireCellLarsoft, WireCellAIML, WireCellQLMatch: rc 0.
+
+So the link failure of the external-fmt setup (Redmine #30691) does not occur
+with built-in fmt. Not run: an actual lar job with data.
+
+To free quota, the e26/c14 flavors of the `v0_38_3pr554` test product were
+removed (e28 kept).

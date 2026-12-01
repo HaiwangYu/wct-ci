@@ -1,0 +1,2 @@
+# scripts are excluded by the top-level *.sh pattern; keep these
+!*.sh
