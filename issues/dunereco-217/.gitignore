@@ -1,0 +1,11 @@
+# Track only code and documents; LaTeX byproducts and the built PDF stay local.
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.pdf
+# scripts are excluded by the top-level *.sh pattern; keep ours
+!scripts/*.sh

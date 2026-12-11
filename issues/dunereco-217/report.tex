@@ -1,0 +1,257 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[strings]{underscore}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\emergencystretch=3em
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.5em}
+
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+        breaklines=true, frame=single, rulecolor=\color{gray!50}, backgroundcolor=\color{gray!5}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\pass}{\textcolor{green!50!black}{\textbf{pass}}}
+\newcommand{\fail}{\textcolor{red!70!black}{\textbf{fail}}}
+
+\title{Review of DUNE/dunereco PR \#217\\
+\large ``bugfix: Update wirecell VD 1x8x6 process mode''}
+\author{wct-ci review (prepared with Claude Code for Haiwang Yu)}
+\date{2026-12-11}
+
+\begin{document}
+\maketitle
+
+\section{Summary}
+
+\textbf{Verdict: correct and safe to merge.}
+PR \href{https://github.com/DUNE/dunereco/pull/217}{\#217} (Alex Wilkinson, head \code{30ab692f})
+changes one line in \code{dunereco/DUNEWireCell/wirecell\_dune.fcl}: in
+\code{dune10kt\_dunefd\_vertdrift\_1x8x6\_3view\_30deg\_sim\_nfsp}, \code{process\_mode} goes from
+\code{"full"} to \code{"1x8x6"}.
+
+\begin{itemize}
+  \item \textbf{Root cause.} In the dune-vd jsonnet, \code{"full"} means 112 CRMs (1x8x14). The
+    1x8x6 30\textdegree{} wire file has 48 anodes (0--47), so building AnodePlane 48 throws
+    \code{Unknown anode: 48} when the detsim module is constructed.
+  \item \textbf{Origin.} Commit \code{5306b887c} (2026-06-25) added the \code{"1x8x6"} mode and switched
+    the non-30\textdegree{} 1x8x6 block to it, but missed the 30\textdegree{} block. The PR completes that
+    change. Every release from \code{v10\_22\_00d01}/\code{v10\_23\_00d00} to \code{v11\_01\_00d00}
+    ships the broken value.
+  \item \textbf{Jsonnet test.} With the PR the config builds exactly the 48 anodes in the wire file. The
+    per-anode simulation, noise-filter and signal-processing components for anodes 0--47 are identical
+    to develop's; only the fan-out tree and the anode lists change.
+  \item \textbf{Minimum lar test} (dunesw \code{v11\_01\_00d00}, 1 GENIE event, gen $\to$ g4 $\to$ standard
+    detsim): develop reproduces the reported crash; develop + PR completes, producing signal-processed
+    \code{recob::Wire} for all 41\,472 channels with ROIs on 2\,132 channels.
+  \item No other block has the same mismatch.
+\end{itemize}
+
+\section{The change}
+
+\begin{lstlisting}
+ dune10kt_dunefd_vertdrift_1x8x6_3view_30deg_sim_nfsp : {
+     @table::dune10kt_dunefd_vertdrift_1x8x14_3view_30deg_sim_nfsp
+     wcls_main: { ...
+         params: { ...
+             files_wires: "dunevd10kt_3view_30deg_v3_refactored_1x8x6ref.json.bz2"
+-            process_mode: "full"
++            process_mode: "1x8x6"
+\end{lstlisting}
+
+This block is used by \code{standard\_detsim\_dunevd10kt\_1x8x6\_3view\_30deg.fcl} as the
+\code{tpcrawdecoder} producer. It loads
+\code{pgrapher/experiment/dune-vd/wcls-sim-drift-simchannel-nf-sp.jsonnet}, which interprets
+\code{process\_mode} as follows (current develop):
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\code{process\_mode} & CRMs built (\code{ncrm}) & fan-out tree \\
+\midrule
+\code{full}, \code{full-sim-sp}, \code{1x8x14} & 112 & $1\to8\to(2\to7)$ \\
+\code{1x8x6}, \code{1x8x14\_partial} & 48 & $1\to8\to6$ \\
+\code{single-sim}, \code{single-sp}, \code{single-sim-sp} & 1 (\code{process\_tpc\_index}) & $1\to1$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The PR branch is based on an older develop (\code{abc887da}); develop has moved on (\code{9c4069ef},
+tag \code{v11\_01\_00d00}). GitHub reports it mergeable. A local merge into develop changes exactly this
+one line, and that merged file is what was tested below.
+
+\section{Root cause and history}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{llX}
+\toprule
+commit / tag & date & effect on the 30\textdegree{} 1x8x6 block \\
+\midrule
+up to \code{v10\_20\_00d00} & & \code{structs.ncrm: 48}, no \code{process\_mode}: 48 CRMs \\
+\code{edc5529fe} & 2026-03-25 & renames values \code{"all"}$\to$\code{"full"} in both 1x8x6 blocks \\
+\code{6d56a1bc} & 2026-03-25 & removes \code{ncrm: 48} from the fcl blocks \\
+\code{5306b887c} & 2026-06-25 & jsonnet: \code{ncrm} derived from \code{process\_mode}; \code{"full"} $\Rightarrow$ 112, new \code{"1x8x6"} $\Rightarrow$ 48. Non-30\textdegree{} 1x8x6 block set to \code{"1x8x6"}; the 30\textdegree{} block is left at \code{"full"} \\
+\code{v10\_22\_00d01} \ldots{} \code{v11\_01\_00d00} & & ship \code{"full"} for the 30\textdegree{} block: 112 AnodePlanes against a 48-anode wire file \\
+PR \#217 & 2026-11-18 & sets it to \code{"1x8x6"}, matching the non-30\textdegree{} block \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Code review}
+
+Audit of every block in \code{wirecell\_dune.fcl} (develop) that uses a 1x8x6 or 1x8x14 wire file:
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+block & wires & \code{process\_mode} \\
+\midrule
+\code{\ldots\_1x8x14\_3view\_sim\_nfsp} & 1x8x14 & \code{full} (correct) \\
+\code{\ldots\_1x8x14\_3view\_30deg\_sim\_nfsp} & 1x8x14 & \code{full} (correct) \\
+\code{\ldots\_1x8x6\_3view\_sim\_nfsp} & 1x8x6 & \code{1x8x6} (correct) \\
+\code{\ldots\_1x8x6\_3view\_30deg\_sim\_nfsp} & 1x8x6 & \textbf{\code{full}: wrong, fixed by this PR} \\
+\code{\ldots\_1x8x6\_*\_data\_nfsp}, \code{tpcrawdecoder\_*} & 1x8x6/1x8x14 & not used (other jsonnet) \\
+\code{dune10kt\_vertdrift\_sim\_nfsp} & 30deg v6 & \code{full} (separate \code{dune10kt-vd} jsonnet) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Other points:
+\begin{itemize}
+  \item The output products are unchanged: both values use the \code{nodigits} outputer list, so only
+    \code{spsignals} is saved (\code{gauss}, \code{wiener}, \code{dnnsp}, \code{simpleSC}).
+  \item The installed \code{dune-vd} jsonnet in \code{dunereco v11\_01\_00d00} is identical to the PR
+    branch's, and the installed \code{wirecell\_dune.fcl} is identical to develop's.
+  \item Optional follow-ups, not needed for this PR:
+    \begin{itemize}
+      \item The base block's comment (``single-sp, single-sim-sp, full'') could also list \code{1x8x6}.
+      \item The jsonnet could check that \code{ncrm} matches the number of anodes in the wire file, and
+        fail early with a clear message instead of a \code{KeyError} deep in WCT.
+    \end{itemize}
+  \item The PR's CI comments:
+    \begin{itemize}
+      \item The LArSoft e26/c14 build failures are expected, since LArSoft v11 is e28-only.
+      \item The DUNE e28 build failure cannot come from a one-line fcl change, but its cause was not
+        investigated here.
+    \end{itemize}
+\end{itemize}
+
+\section{Jsonnet compile test}
+
+Method: \code{fhicl-dump} of the block with each \code{wirecell\_dune.fcl} (develop; develop + PR). Its
+\code{params} are passed as \code{--ext-str} and its \code{structs} as \code{--ext-code}, as the WCLS
+tool passes them. The jsonnet is compiled with gojsonnet \code{v0\_18\_0a} from dunesw
+\code{v11\_01\_00d00}, with \code{WIRECELL\_PATH} in WCT order. Both compile. The difference only shows
+up against the wire file, which jsonnet does not read:
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+ & develop (\code{"full"}) & develop + PR (\code{"1x8x6"}) \\
+\midrule
+components & 1092 & 484 \\
+AnodePlane idents & 0--111 (112) & 0--47 (48) \\
+not in wire file (48 anodes, 0--47) & \textbf{64}, first is 48 & 0 \\
+fan-out / fan-in widths & 8; $8\times2$; $16\times7$ & 8; $8\times6$ \\
+graph edges (TbbFlow) & 1174 & 502 \\
+frame savers & \code{spsignals} & \code{spsignals} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+All 484 components of the PR config also appear in develop's. Comparing them by type and name, 20 differ:
+\begin{itemize}
+  \item the 17 fan nodes (multiplicity and per-port tag rules);
+  \item \code{MegaAnodePlane} and \code{wclsDepoFluxWriter} (48 anodes instead of 112);
+  \item the \code{TbbFlow} edge list.
+\end{itemize}
+The per-anode pipelines for anodes 0--47 are identical, so the PR changes nothing for those anodes. It
+only removes the 64 pipelines for anodes 48--111, which do not exist in this geometry.
+
+\section{Minimum lar test}
+
+Environment: dunesw \code{v11\_01\_00d00} \code{e28:prof} (dunereco \code{v11\_01\_00d00}, larwirecell
+\code{v11\_01\_00}, wirecell \code{v0\_38\_3}), SL7 container on dunebuild03, one core per job.
+
+The test used the standard fcls for the 1x8x6 30\textdegree{} geometry, with the two
+\code{wirecell\_dune.fcl} variants placed first in \code{FHICL\_FILE\_PATH}:
+
+\begin{center}\small
+\begin{tabular}{llcr}
+\toprule
+step & fcl & result & time \\
+\midrule
+gen & \code{prodgenie\_nu\_dunevd10kt\_1x8x6\_3view\_30deg.fcl} (1 event) & \pass & 56 s \\
+g4 & \code{standard\_g4\_dunevd10kt\_1x8x6\_3view\_30deg.fcl} & \pass & 18 s \\
+detsim, develop & \code{standard\_detsim\_dunevd10kt\_1x8x6\_3view\_30deg.fcl} & \fail{} (rc 9) & 18 s \\
+detsim, develop + PR & same & \pass{} (rc 0) & 102 s \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{develop} reproduces the reported failure exactly:
+\begin{lstlisting}
+[WireCell::tag_errmsg*] = Unknown anode: 48
+%MSG-s ArtException:  WireCellToolkit:tpcrawdecoder@Construction ... ModuleConstruction
+\end{lstlisting}
+
+\textbf{develop + PR} completes. The G4 event has 65\,653 \code{SimEnergyDeposit}s in the active TPC from
+729 MC particles. The \code{tpcrawdecoder} products are:
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+product & entries & channels with ROIs & ROIs & summed signal \\
+\midrule
+\code{recob::Wire} \code{gauss} & 41\,472 & 2\,132 & 7\,485 & $1.83\times10^{6}$ \\
+\code{recob::Wire} \code{wiener} & 41\,472 & 2\,132 & 11\,629 & $2.11\times10^{6}$ \\
+\code{recob::Wire} \code{dnnsp} & 41\,472 & 0 & 0 & 0 \\
+\code{sim::SimChannel} \code{simpleSC} & 41\,472 & & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+41\,472 is the number of channels in the 48-anode wire file. \code{dnnsp} is empty because this block has
+\code{use\_dnnroi: false}, so the graph has no DNN-ROI node. Peak resident memory of the detsim job was
+974\,MB.
+
+\textbf{Not covered:} more than one event, downstream reco1/reco2, the debug qualifier, and physics
+validation of the outputs. The configuration for anodes 0--47 is unchanged from develop, so no change in
+physics output is expected.
+
+\section{Suggested PR comment}
+
+\begin{quote}\small
+Thanks Alex, this is right. In the dune-vd jsonnet, \code{process\_mode: "full"} means the 1x8x14
+geometry (112 CRMs), while the 1x8x6 wire file has 48 anodes, hence \code{Unknown anode: 48}. The
+\code{"1x8x6"} mode (48 CRMs, $8\times6$ fan-out) was added in 5306b887c and the non-30\textdegree{}
+1x8x6 block already uses it; that commit missed this 30\textdegree{} block.
+
+Tested on dunesw v11\_01\_00d00 with develop + this PR: 1 GENIE event through standard g4 and
+\code{standard\_detsim\_dunevd10kt\_1x8x6\_3view\_30deg.fcl}. develop reproduces the crash; with the PR
+detsim completes and writes gauss/wiener \code{recob::Wire} for all 41\,472 channels. The jsonnet for
+anodes 0--47 is unchanged; only the 64 non-existent anodes 48--111 are dropped. Good to merge.
+\end{quote}
+
+\section{Reproduction}
+
+Scripts are in \path{wct-ci/issues/dunereco-217/scripts/}. Outputs are in
+\path{/exp/dune/data/users/yuhw/wct-pr-testing/dunereco-217-test/}.
+\begin{itemize}
+  \item \code{sl7.sh}: runs a command in the Fermilab SL7 container.
+  \item \code{env.sh <develop|pr217>}: sets up dunesw \code{v11\_01\_00d00} and puts the selected
+    \code{wirecell\_dune.fcl} variant first in \code{FHICL\_FILE\_PATH}.
+  \item \code{jsonnet-test.sh <variant>}: runs \code{fhicl-dump}, then compiles the jsonnet.
+  \item \code{analyze-cfg.py}: compares AnodePlane idents with the wire file and summarises the fan
+    nodes.
+  \item \code{run-chain.sh}: runs gen $\to$ g4 $\to$ detsim for both variants, then an event dump.
+\end{itemize}
+The two \code{wirecell\_dune.fcl} variants are develop (\code{9c4069ef}) and a local merge of the PR head
+(\code{30ab692f}) into develop.
+
+\end{document}
