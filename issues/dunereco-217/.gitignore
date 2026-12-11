@@ -7,5 +7,6 @@
 *.fdb_latexmk
 *.synctex.gz
 *.pdf
+!report.pdf
 # scripts are excluded by the top-level *.sh pattern; keep ours
 !scripts/*.sh
